@@ -7,8 +7,4 @@ export class BadSurfaceBackgroundUseCases {
   constructor({ retries }: BadSurfaceBackgroundUseCasesOptions) {
     this.retries = retries;
   }
-
-  attempts(): number {
-    return this.retries;
-  }
 }

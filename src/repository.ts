@@ -282,10 +282,7 @@ export function packageProblem(filename: string): string | undefined {
   const importers = units.filter(
     (other) => other.dir !== unit.dir && importedNames.get(other.dir)?.has(name) === true,
   );
-  const apps = importers
-    .filter((other) => other.kind === UnitKind.App)
-    .map(folderOf)
-    .toSorted();
+  const apps = importers.filter((other) => other.kind === UnitKind.App).map(folderOf);
   if (apps.length > 1 || importers.some((other) => other.kind === UnitKind.Package)) {
     return undefined;
   }

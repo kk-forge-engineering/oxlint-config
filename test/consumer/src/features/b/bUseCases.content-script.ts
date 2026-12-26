@@ -9,10 +9,6 @@ export class BContentScriptUseCases {
   constructor({ retries }: BContentScriptUseCasesOptions) {
     this.retries = retries;
   }
-
-  attempts(): number {
-    return this.retries;
-  }
 }
 
 export function newBContentScriptUseCases(

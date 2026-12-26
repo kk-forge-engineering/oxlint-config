@@ -82,7 +82,7 @@ export interface ImporterRoot {
 
 /**
  * Returns the names of the modules of `consumerLayers`, other than `entity` itself, that import the entities module
- * `entity`, sorted. A module of an app in `importers` counts too, named with its app, as `apps/a/features/x`.
+ * `entity`. A module of an app in `importers` counts too, named with its app, as `apps/a/features/x`.
  */
 function consumersOf(root: string, entity: string, importers: readonly ImporterRoot[]): string[] {
   const named = (from: string, prefix: string) =>
@@ -94,15 +94,15 @@ function consumersOf(root: string, entity: string, importers: readonly ImporterR
   return [
     ...named(root, ""),
     ...importers.flatMap((importer) => named(importer.root, `${importer.app}/`)),
-  ].toSorted((left, right) => left.localeCompare(right));
+  ];
 }
 
-/** Returns the names of the features modules that the files of an orchestration module import, sorted. */
+/** Returns the distinct features an orchestration module imports. */
 function featuresOf(root: string, module: string): string[] {
   const features = (moduleImports(root).get(module) ?? []).flatMap((to) =>
     to.layer === "features" ? [nameOf(root, to.module)] : [],
   );
-  return [...new Set(features)].toSorted((left, right) => left.localeCompare(right));
+  return [...new Set(features)];
 }
 
 /**

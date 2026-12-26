@@ -7,10 +7,6 @@ export class BadTsxUseCases {
   constructor({ retries }: BadTsxUseCasesOptions) {
     this.retries = retries;
   }
-
-  attempts(): number {
-    return this.retries;
-  }
 }
 
 export function newBadTsxUseCases(options: BadTsxUseCasesOptions): BadTsxUseCases {

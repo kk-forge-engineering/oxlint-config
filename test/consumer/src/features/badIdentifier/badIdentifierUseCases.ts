@@ -6,10 +6,6 @@ export class BadIdentifierUseCases {
   constructor(options: BadIdentifierUseCasesOptions) {
     this.options = options;
   }
-
-  attempts(): number {
-    return this.options.retries;
-  }
 }
 
 export function newBadIdentifierUseCases(

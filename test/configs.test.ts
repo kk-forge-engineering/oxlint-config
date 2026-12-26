@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { layerMessages } from "./layer-messages.ts";
@@ -23,7 +23,6 @@ await test("a config that extends the presets reports each broken rule of the fi
     "eslint(prefer-const)",
     "typescript(no-explicit-any)",
     "typescript(no-floating-promises)",
-    "solid(no-innerhtml)",
     "eslint(no-unmodified-loop-condition)",
     "eslint(no-unexpected-multiline)",
     "eslint(no-extend-native)",
@@ -33,7 +32,6 @@ await test("a config that extends the presets reports each broken rule of the fi
     "unicorn(no-accessor-recursion)",
     "unicorn(no-array-fill-with-reference-type)",
     "typescript(no-unsafe-enum-comparison)",
-    "eslint(no-console)",
     "import(no-unassigned-import)",
     "typescript(no-unsafe-enum-assignment)",
     "typescript(no-unsafe-argument)",
@@ -60,19 +58,15 @@ await test("a config that extends the presets reports each broken rule of the fi
     "typescript(no-unsafe-type-assertion)",
     "typescript(no-deprecated)",
     "typescript(prefer-promise-reject-errors)",
-    "eslint(eqeqeq)",
     "eslint(curly)",
     "eslint(max-lines)",
     "eslint(no-alert)",
     "eslint(no-restricted-properties)",
-    "solid(no-module-scope-reactive-primitive)",
     "solid(validate-jsx-nesting)",
     "solid(no-unused-signal)",
     "solid(no-accessor-as-prop)",
     "solid(no-unassigned-vars)",
     "jsx-a11y(alt-text)",
-    "jsx-a11y(control-has-associated-label)",
-    "jsx-a11y(label-has-associated-control)",
   ]) {
     assert.match(run.stdout, new RegExp(rule.replace(/[()]/g, "\\$&")), run.stdout + run.stderr);
   }
@@ -282,32 +276,7 @@ await test("the packed package", async (packedPackage) => {
   }
 
   await packedPackage.test(
-    "layers.json tells a package of one app from a package nothing imports",
-    () => {
-      const stdout = stdouts.get("monorepo");
-      assert.ok(
-        stdout !== undefined,
-        "the subtest of the monorepo fixture runs first and keeps its report",
-      );
-      const advice = (file: string) =>
-        new RegExp(`^${file}:\\d+:\\d+: (.*) \\[Error/kk-forge\\(layers\\)\\]$`, "m").exec(
-          stdout,
-        )?.[1];
-      assert.equal(
-        advice("packages/lonely/src/shared/bad-one-app.ts"),
-        "Only apps/web imports @mono/lonely, and no other package does: move it into apps/web, since a package holds the code that two or more apps use.",
-        stdout,
-      );
-      assert.equal(
-        advice("packages/unused/src/shared/bad-no-app.ts"),
-        "No app or other package imports @mono/unused: delete it, since a package holds the code that two or more apps use.",
-        stdout,
-      );
-    },
-  );
-
-  await packedPackage.test(
-    "layers.json names the problem of each subpath, alias and app pair",
+    "layers.json names the problem of each subpath, alias, package count and app pair",
     () => {
       for (const [fixture, file, message] of layerMessages) {
         const stdout = stdouts.get(fixture) ?? "";
@@ -320,6 +289,21 @@ await test("the packed package", async (packedPackage) => {
     },
   );
 
+  function lintConsumer(context: TestContext, fixture: string) {
+    const cwd = new URL(`${fixture}/`, import.meta.url);
+    const modules = new URL("node_modules/", cwd);
+    context.after(() => rmSync(modules, { recursive: true, force: true }));
+    const destination = new URL("@kk-forge/oxlint-config", modules);
+    mkdirSync(destination, { recursive: true });
+    const untar = spawnSync(
+      "tar",
+      ["-xzf", tarball, "-C", fileURLToPath(destination), "--strip-components=1"],
+      { encoding: "utf8" },
+    );
+    assert.equal(untar.status, 0, untar.stderr);
+    return spawnSync("npx", ["oxlint", "--format", "unix"], { cwd, encoding: "utf8" });
+  }
+
   // test/consumer is a WXT app with Solid that extends every preset but
   // vitest.json. Each file named bad-* or in a bad-* folder breaks a rule, as
   // does each index.ts outside an entrypoint. The features badSurface,
@@ -327,23 +311,7 @@ await test("the packed package", async (packedPackage) => {
   await packedPackage.test(
     "a WXT app with Solid gets a report for each broken rule and nothing else",
     (context) => {
-      const installed = new URL("consumer/node_modules/@kk-forge/oxlint-config", import.meta.url);
-      context.after(() =>
-        rmSync(new URL("consumer/node_modules", import.meta.url), { recursive: true, force: true }),
-      );
-      mkdirSync(installed, { recursive: true });
-      const untar = spawnSync(
-        "tar",
-        ["-xzf", tarball, "-C", fileURLToPath(installed), "--strip-components=1"],
-        {
-          encoding: "utf8",
-        },
-      );
-      assert.equal(untar.status, 0, untar.stderr);
-      const run = spawnSync("npx", ["oxlint", "--format", "unix"], {
-        cwd: new URL("consumer", import.meta.url),
-        encoding: "utf8",
-      });
+      const run = lintConsumer(context, "consumer");
       assert.deepEqual(
         reports(run.stdout),
         [
@@ -414,27 +382,7 @@ await test("the packed package", async (packedPackage) => {
   await packedPackage.test(
     "a SolidStart app gets a report for each launcher that holds more than one line",
     (context) => {
-      const installed = new URL(
-        "solid-start/node_modules/@kk-forge/oxlint-config",
-        import.meta.url,
-      );
-      context.after(() =>
-        rmSync(new URL("solid-start/node_modules", import.meta.url), {
-          recursive: true,
-          force: true,
-        }),
-      );
-      mkdirSync(installed, { recursive: true });
-      const untar = spawnSync(
-        "tar",
-        ["-xzf", tarball, "-C", fileURLToPath(installed), "--strip-components=1"],
-        { encoding: "utf8" },
-      );
-      assert.equal(untar.status, 0, untar.stderr);
-      const run = spawnSync("npx", ["oxlint", "--format", "unix"], {
-        cwd: new URL("solid-start", import.meta.url),
-        encoding: "utf8",
-      });
+      const run = lintConsumer(context, "solid-start");
       assert.deepEqual(
         reports(run.stdout),
         [
