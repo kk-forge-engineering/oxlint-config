@@ -132,15 +132,13 @@ function thenModule(parameter: ESTree.Node): string | undefined {
     return undefined;
   }
   const call = callback.parent;
-  if (call.type !== "CallExpression" || call.arguments[0] !== callback) {
-    return undefined;
-  }
-  const { callee } = call;
   const source =
-    callee.type === "MemberExpression" &&
-    memberName(callee) === "then" &&
-    callee.object.type === "ImportExpression"
-      ? stringOf(callee.object.source)
+    call.type === "CallExpression" &&
+    call.arguments[0] === callback &&
+    call.callee.type === "MemberExpression" &&
+    memberName(call.callee) === "then" &&
+    call.callee.object.type === "ImportExpression"
+      ? stringOf(call.callee.object.source)
       : undefined;
   return source === undefined ? undefined : nodeModule(source);
 }
@@ -339,40 +337,33 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           ? member
           : undefined;
       };
-      /** Reports the import of a module whose import itself reads, and returns its watched exports otherwise. */
-      const watchImport = (
-        node: ESTree.Node,
-        source: string,
-      ): Record<string, string> | undefined => {
+      const watchImport = (node: ESTree.Node, source: string): string | undefined => {
         const module = nodeModule(source);
         const whole = own(wholeModules, module);
         if (whole !== undefined) {
           report(node, `node:${module}`, whole);
           return undefined;
         }
-        return own(watchedModules, module);
+        return Object.hasOwn(watchedModules, module) ? module : undefined;
       };
       return {
         ImportDeclaration(node) {
           if (node.importKind === "type") {
             return;
           }
-          const members = watchImport(node, node.source.value);
-          if (members === undefined) {
+          const module = watchImport(node, node.source.value);
+          if (module === undefined) {
             return;
           }
-          const module = nodeModule(node.source.value);
           for (const specifier of node.specifiers) {
-            if (specifier.type !== "ImportSpecifier") {
+            if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") {
               continue;
             }
             const name =
               specifier.imported.type === "Identifier"
                 ? specifier.imported.name
                 : specifier.imported.value;
-            if (specifier.importKind !== "type") {
-              reportMember(specifier, module, name);
-            }
+            reportMember(specifier, module, name);
           }
         },
         ImportExpression(node) {

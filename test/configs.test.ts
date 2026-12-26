@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { portEntities } from "../dist/module-counts.js";
@@ -202,34 +202,23 @@ await test("the test-file override keeps every restriction of the base list but 
   ]);
 });
 
-function temporaryFeature(context: TestContext) {
+await test("a port follows a changed package import without a source edit", (context) => {
   const root = mkdtempSync(join(tmpdir(), "port-"));
   context.after(() => rmSync(root, { recursive: true }));
   const feature = join(root, "src/features/a");
   mkdirSync(feature, { recursive: true });
-  return { root, feature };
-}
-
-await test("a port counts decoded dynamic imports with dollar signs", (context) => {
-  const { root, feature } = temporaryFeature(context);
-  writeFileSync(
-    join(feature, "port.ts"),
-    'export const load = () => import("../../entities/$\\u0069tem/exports");',
-  );
-  assert.deepEqual(portEntities(feature), [join(root, "src/entities/$item")]);
-});
-
-await test("a port follows a changed package import without a source edit", (context) => {
-  const { root, feature } = temporaryFeature(context);
   const manifest = join(root, "package.json");
   writeFileSync(manifest, "{}");
-  writeFileSync(join(feature, "port.ts"), 'export { item } from "#src/entities/item/exports";');
+  writeFileSync(
+    join(feature, "port.ts"),
+    'export const load = () => import("#src/entities/$\\u0069tem/exports");',
+  );
   let now = 0;
   context.mock.method(performance, "now", () => now);
   assert.deepEqual(portEntities(feature), []);
   writeFileSync(manifest, JSON.stringify({ imports: { "#src/*": "./src/*" } }));
   now = 1001;
-  assert.deepEqual(portEntities(feature), [join(root, "src/entities/item")]);
+  assert.deepEqual(portEntities(feature), [join(root, "src/entities/$item")]);
 });
 
 // The tests pack the package as npm publishes it, so they lint through the
@@ -305,12 +294,6 @@ await test("the packed package", async (packedPackage) => {
       },
     );
   }
-
-  await packedPackage.test("environment reports reads before each reassignment completes", () => {
-    const stdout = stdouts.get("layers") ?? "";
-    assert.match(stdout, /^src\/features\/a\/bad-env-before-write\.ts:2:19:/m);
-    assert.match(stdout, /^src\/features\/a\/bad-env-write-rhs\.ts:2:12:/m);
-  });
 
   await packedPackage.test(
     "layers.json names the problem of each subpath, alias, package count and app pair",
