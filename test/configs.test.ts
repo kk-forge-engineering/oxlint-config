@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { portEntities } from "../dist/module-counts.js";
 import { layerMessages } from "./layer-messages.ts";
 
 // The test runs oxlint with no flags in fixtures/, whose config only extends
@@ -192,6 +202,36 @@ await test("the test-file override keeps every restriction of the base list but 
   ]);
 });
 
+function temporaryFeature(context: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "port-"));
+  context.after(() => rmSync(root, { recursive: true }));
+  const feature = join(root, "src/features/a");
+  mkdirSync(feature, { recursive: true });
+  return { root, feature };
+}
+
+await test("a port counts decoded dynamic imports with dollar signs", (context) => {
+  const { root, feature } = temporaryFeature(context);
+  writeFileSync(
+    join(feature, "port.ts"),
+    'export const load = () => import("../../entities/$\\u0069tem/exports");',
+  );
+  assert.deepEqual(portEntities(feature), [join(root, "src/entities/$item")]);
+});
+
+await test("a port follows a changed package import without a source edit", (context) => {
+  const { root, feature } = temporaryFeature(context);
+  const manifest = join(root, "package.json");
+  writeFileSync(manifest, "{}");
+  writeFileSync(join(feature, "port.ts"), 'export { item } from "#src/entities/item/exports";');
+  let now = 0;
+  context.mock.method(performance, "now", () => now);
+  assert.deepEqual(portEntities(feature), []);
+  writeFileSync(manifest, JSON.stringify({ imports: { "#src/*": "./src/*" } }));
+  now = 1001;
+  assert.deepEqual(portEntities(feature), [join(root, "src/entities/item")]);
+});
+
 // The tests pack the package as npm publishes it, so they lint through the
 // built plugin a consumer installs.
 await test("the packed package", async (packedPackage) => {
@@ -280,29 +320,33 @@ await test("the packed package", async (packedPackage) => {
     },
   );
 
-  function lintConsumer(context: TestContext, fixture: string) {
-    const cwd = new URL(`${fixture}/`, import.meta.url);
-    const modules = new URL("node_modules/", cwd);
-    context.after(() => rmSync(modules, { recursive: true, force: true }));
-    const destination = new URL("@kk-forge/oxlint-config", modules);
-    mkdirSync(destination, { recursive: true });
-    const untar = spawnSync(
-      "tar",
-      ["-xzf", tarball, "-C", fileURLToPath(destination), "--strip-components=1"],
-      { encoding: "utf8" },
-    );
-    assert.equal(untar.status, 0, untar.stderr);
-    return spawnSync("npx", ["oxlint", "--format", "unix"], { cwd, encoding: "utf8" });
+  const modules = join(installed, "node_modules");
+  symlinkSync(
+    fileURLToPath(new URL("../node_modules/eslint-plugin-solid", import.meta.url)),
+    join(modules, "eslint-plugin-solid"),
+    "junction",
+  );
+
+  function lintConsumer(fixture: string) {
+    const cwd = join(packed, fixture);
+    cpSync(new URL(fixture, import.meta.url), cwd, {
+      recursive: true,
+      filter: (path) => basename(path) !== "node_modules",
+    });
+    symlinkSync(modules, join(cwd, "node_modules"), "junction");
+    return spawnSync("oxlint", ["--format", "unix", "--ignore-pattern", "node_modules"], {
+      cwd,
+      encoding: "utf8",
+    });
   }
 
-  // test/consumer is a WXT app with Solid that extends every preset but
-  // vitest.json. Each file named bad-* or in a bad-* folder breaks a rule, as
+  // Each file named bad-* or in a bad-* folder breaks a rule, as
   // does each index.ts outside an entrypoint. The features badSurface,
   // badEmpty, badIdentifier and badTsx report in exports.ts and the use cases file.
   await packedPackage.test(
     "a WXT app with Solid gets a report for each broken rule and nothing else",
-    (context) => {
-      const run = lintConsumer(context, "consumer");
+    () => {
+      const run = lintConsumer("consumer");
       assert.deepEqual(
         reports(run.stdout),
         [
@@ -345,6 +389,7 @@ await test("the packed package", async (packedPackage) => {
           "src/features/html/bad-assign.ts kk-forge(no-html-key)",
           "src/features/html/bad-computed.ts kk-forge(no-html-key)",
           "src/features/html/bad-prop.tsx kk-forge(no-html-key)",
+          "src/features/html/bad-reflect-computed.ts kk-forge(no-html-key)",
           "src/features/html/bad-reflect.ts kk-forge(no-html-key)",
           "src/features/html/bad-spread.tsx kk-forge(no-html-key)",
           "src/features/html/bad-string.ts kk-forge(no-html-key)",
@@ -372,8 +417,8 @@ await test("the packed package", async (packedPackage) => {
   // named bad-* or in a bad-* folder breaks kk-forge/launcher. The test beside a route holds logic and gets no report.
   await packedPackage.test(
     "a SolidStart app gets a report for each launcher that holds more than one line",
-    (context) => {
-      const run = lintConsumer(context, "solid-start");
+    () => {
+      const run = lintConsumer("solid-start");
       assert.deepEqual(
         reports(run.stdout),
         [

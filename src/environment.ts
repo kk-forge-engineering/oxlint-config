@@ -6,7 +6,7 @@
 // `no-console` in `typescript.json`.
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
-import { keyName, stringOf } from "./literals.js";
+import { keyName, memberName, stringOf } from "./literals.js";
 import { isFeatureInfra, isTestKit, place, testFile } from "./places.js";
 import { newPlatformChecks, type Platform, platforms, portAdvice } from "./platforms.js";
 import { UnitKind, unitOfRoot } from "./repository.js";
@@ -108,14 +108,6 @@ function uncast(node: ESTree.Expression): ESTree.Expression {
   return inner;
 }
 
-/** Returns the member a member expression reads by name: `x.name`, `x["name"]` or `` x[`name`] ``, or undefined. */
-function memberName(node: ESTree.MemberExpression): string | undefined {
-  if (!node.computed) {
-    return node.property.type === "Identifier" ? node.property.name : undefined;
-  }
-  return stringOf(node.property);
-}
-
 /**
  * Returns whether an expression is read only for a platform's interface strings: the object of such a member, or the
  * value a destructuring of only such members reads.
@@ -199,12 +191,26 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
         }
       };
       const isGlobal = (node: ESTree.Node): boolean => isGlobalIn(context, node);
-      /** The default and namespace imports of a watched module, by their specifier, as in `import * as crypto`. */
+      /** Maps each default, namespace or awaited import binding to its module. */
       const moduleBindings = new Map<ESTree.Node, string>();
-      /** Returns the watched module a name refers to through a default or namespace import, or undefined. */
-      const importedModule = (node: ESTree.Node): string | undefined => {
-        const definition = referenceOf(context, node)?.resolved?.defs[0];
-        return definition === undefined ? undefined : moduleBindings.get(definition.node);
+      const importedModule = (node: ESTree.Expression): string | undefined => {
+        const inner = uncast(node);
+        if (inner.type === "AwaitExpression" && inner.argument.type === "ImportExpression") {
+          const source = stringOf(inner.argument.source);
+          return source === undefined ? undefined : nodeModule(source);
+        }
+        if (inner.type !== "Identifier") {
+          return undefined;
+        }
+        const definition = referenceOf(context, inner)?.resolved?.defs[0];
+        return definition && moduleBindings.get(definition.node);
+      };
+      const reportMember = (node: ESTree.Node, module: string, name: string) => {
+        const members = own(watchedModules, module);
+        const reads = members === undefined ? undefined : own(members, name);
+        if (reads !== undefined) {
+          report(node, `node:${module}'s ${name}`, reads);
+        }
       };
       /**
        * Reports a platform's global API used outside its adapter. Outside infra, a member that reads the interface
@@ -294,22 +300,15 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
               specifier.imported.type === "Identifier"
                 ? specifier.imported.name
                 : specifier.imported.value;
-            const reads = specifier.importKind === "type" ? undefined : own(members, name);
-            if (reads !== undefined) {
-              report(specifier, `node:${module}'s ${name}`, reads);
+            if (specifier.importKind !== "type") {
+              reportMember(specifier, module, name);
             }
           }
         },
         ImportExpression(node) {
-          if (node.source.type === "Literal" && typeof node.source.value === "string") {
-            const members = watchImport(node, node.source.value);
-            if (members !== undefined) {
-              report(
-                node,
-                `node:${nodeModule(node.source.value)}`,
-                Object.values(members)[0] ?? environment,
-              );
-            }
+          const source = stringOf(node.source);
+          if (source !== undefined) {
+            watchImport(node, source);
           }
         },
         MemberExpression(node) {
@@ -317,13 +316,9 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           if (member === undefined) {
             return;
           }
-          // `crypto.randomUUID()` through `import * as crypto from "node:crypto"`.
-          const viaImport =
-            node.object.type === "Identifier" ? importedModule(node.object) : undefined;
-          const importedReads =
-            viaImport === undefined ? undefined : own(watchedModules[viaImport] ?? {}, member);
-          if (importedReads !== undefined) {
-            report(node, `node:${viaImport}'s ${member}`, importedReads);
+          const module = importedModule(node.object);
+          if (module !== undefined) {
+            reportMember(node, module, member);
             return;
           }
           if (node.object.type === "MetaProperty") {
@@ -371,9 +366,19 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
         },
         // `const { now } = Date` takes the member as `Date.now` does, and `const { fetch } = window` as `window.fetch`.
         VariableDeclarator(node) {
-          if (node.id.type !== "ObjectPattern" || node.init === null) {
+          if (node.init === null) {
             return;
           }
+          if (node.id.type === "Identifier" && uncast(node.init).type === "AwaitExpression") {
+            const module = importedModule(node.init);
+            if (module !== undefined) {
+              moduleBindings.set(node, module);
+            }
+          }
+          if (node.id.type !== "ObjectPattern") {
+            return;
+          }
+          const module = importedModule(node.init);
           const globalObject = globalObjectName(node.init);
           const object = globalName(node.init);
           const members =
@@ -384,12 +389,18 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
                 : own(memberReads, object);
           for (const property of node.id.properties) {
             const key = keyName(property);
-            const reads =
-              members === undefined || key === undefined ? undefined : own(members, key);
+            if (key === undefined) {
+              continue;
+            }
+            if (module !== undefined) {
+              reportMember(property, module, key);
+              continue;
+            }
+            const reads = members === undefined ? undefined : own(members, key);
             if (reads !== undefined) {
               report(property, `${globalObject ?? object}.${key}`, reads);
             }
-            if (globalObject !== undefined && key !== undefined) {
+            if (globalObject !== undefined) {
               reportPlatform(property, `${globalObject}.${key}`, key);
             }
           }

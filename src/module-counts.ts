@@ -26,25 +26,12 @@ interface Target {
   module: string;
 }
 
-/**
- * Holds the modules each file imports, with the specifiers they were placed from. `importSpecifiers` returns the same
- * array until the file changes, so the checks place a file's imports again only after it changes.
- */
-const imports = new Map<string, { specifiers: string[]; targets: Target[] }>();
-
 /** Returns the modules in the layers that a file imports. */
 function importedModules(file: string): Target[] {
-  const specifiers = importSpecifiers(file);
-  const known = imports.get(file);
-  if (known?.specifiers === specifiers) {
-    return known.targets;
-  }
-  const targets = specifiers.flatMap((specifier) => {
+  return importSpecifiers(file).flatMap((specifier) => {
     const to = placeOfImport(file, specifier);
     return to ? [{ layer: to.layer, module: to.module }] : [];
   });
-  imports.set(file, { specifiers, targets });
-  return targets;
 }
 
 /** Returns a module's name as the reports print it, such as `features/a`. */

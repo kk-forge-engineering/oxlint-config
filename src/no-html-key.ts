@@ -5,7 +5,7 @@
 // variable, such as `[key]`, passes. A destructuring pattern reads the property, which `no-restricted-properties` reports.
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
-import { keyName, stringOf } from "./literals.js";
+import { keyName, memberName, stringOf } from "./literals.js";
 import { isGlobal } from "./scope.js";
 
 // Solid's spread writes a `prop:` key straight to the node's property.
@@ -16,9 +16,7 @@ function isReflectSet(context: Context, call: ESTree.CallExpression): boolean {
   const callee = call.callee;
   return (
     callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "set" &&
+    memberName(callee) === "set" &&
     callee.object.type === "Identifier" &&
     callee.object.name === "Reflect" &&
     isGlobal(context, callee.object)

@@ -3,18 +3,13 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseSync } from "oxc-parser";
+import { parseSync, Visitor } from "oxc-parser";
 
+import { stringOf } from "./literals.js";
 import { testFile } from "./places.js";
 
 /** Matches the extension of a JavaScript or TypeScript source file, a `.d.ts` file included. */
 export const sourceFile = /\.[cm]?[jt]sx?$/;
-
-/**
- * Matches a string literal, or a template literal without a placeholder, that names a dynamic
- * import's module. The checks count no other dynamic import.
- */
-const literal = /^(["'`])([^"'`$]*)\1$/;
 
 /**
  * Returns the source files under a folder, less tests, `node_modules` and dot folders, or none when
@@ -59,17 +54,24 @@ export function importSpecifiers(file: string): string[] {
     return known.specifiers;
   }
   const code = readFileSync(file, "utf8");
-  const { module } = parseSync(file, code);
+  const parsed = parseSync(file, code);
+  const { module } = parsed;
   const specifiers = [
     ...module.staticImports.map((entry) => entry.moduleRequest.value),
     ...module.staticExports.flatMap((entry) =>
       entry.entries.flatMap((name) => (name.moduleRequest ? [name.moduleRequest.value] : [])),
     ),
-    ...module.dynamicImports.flatMap((entry) => {
-      const match = literal.exec(code.slice(entry.moduleRequest.start, entry.moduleRequest.end));
-      return match?.[2] === undefined ? [] : [match[2]];
-    }),
   ];
+  if (module.dynamicImports.length > 0) {
+    new Visitor({
+      ImportExpression(node) {
+        const source = stringOf(node.source);
+        if (source !== undefined) {
+          specifiers.push(source);
+        }
+      },
+    }).visit(parsed.program);
+  }
   read.set(file, { mtimeMs, size, specifiers });
   return specifiers;
 }
