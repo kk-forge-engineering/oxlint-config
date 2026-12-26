@@ -6,7 +6,7 @@
 // `no-console` in `typescript.json`.
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
-import { keyName, memberName, stringOf } from "./literals.js";
+import { keyName, memberName } from "./literals.js";
 import { isFeatureInfra, isTestKit, place, testFile } from "./places.js";
 import { newPlatformChecks, type Platform, platforms, portAdvice } from "./platforms.js";
 import { UnitKind, unitOfRoot } from "./repository.js";
@@ -108,41 +108,6 @@ function uncast(node: ESTree.Expression): ESTree.Expression {
   return inner;
 }
 
-function moduleObject(node: ESTree.Expression): ESTree.Expression {
-  const inner = uncast(node);
-  return inner.type === "MemberExpression" && memberName(inner) === "default"
-    ? moduleObject(inner.object)
-    : inner;
-}
-
-function awaitedModule(node: ESTree.Expression): string | undefined {
-  const source =
-    node.type === "AwaitExpression" && node.argument.type === "ImportExpression"
-      ? stringOf(node.argument.source)
-      : undefined;
-  return source === undefined ? undefined : nodeModule(source);
-}
-
-function thenModule(parameter: ESTree.Node): string | undefined {
-  const callback = parameter.parent;
-  if (
-    (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") ||
-    callback.params[0] !== parameter
-  ) {
-    return undefined;
-  }
-  const call = callback.parent;
-  const source =
-    call.type === "CallExpression" &&
-    call.arguments[0] === callback &&
-    call.callee.type === "MemberExpression" &&
-    memberName(call.callee) === "then" &&
-    call.callee.object.type === "ImportExpression"
-      ? stringOf(call.callee.object.source)
-      : undefined;
-  return source === undefined ? undefined : nodeModule(source);
-}
-
 /**
  * Returns whether an expression is read only for a platform's interface strings: the object of such a member, or the
  * value a destructuring of only such members reads.
@@ -226,60 +191,12 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
         }
       };
       const isGlobal = (node: ESTree.Node): boolean => isGlobalIn(context, node);
-      const importedModule = (node: ESTree.Expression): string | undefined => {
-        const inner = moduleObject(node);
-        if (inner.type !== "Identifier") {
-          return awaitedModule(inner);
-        }
-        const read = referenceOf(context, inner);
-        const binding = read?.resolved;
-        const definition = binding?.defs[0];
-        if (!binding || !definition) {
-          return undefined;
-        }
-        const { node: declaration, name } = definition;
-        if (
-          declaration.type === "ImportDefaultSpecifier" ||
-          declaration.type === "ImportNamespaceSpecifier"
-        ) {
-          const parent = declaration.parent;
-          return parent.type === "ImportDeclaration" && parent.importKind !== "type"
-            ? nodeModule(parent.source.value)
-            : undefined;
-        }
-        const module =
-          declaration.type === "VariableDeclarator" && declaration.id === name && declaration.init
-            ? awaitedModule(moduleObject(declaration.init))
-            : thenModule(name);
-        if (module === undefined) {
-          return undefined;
-        }
-        const reassigned = binding.references.some((reference) => {
-          const assignment = reference.identifier.parent;
-          if (
-            assignment.type !== "AssignmentExpression" ||
-            assignment.left !== reference.identifier ||
-            assignment.operator !== "=" ||
-            assignment.range[1] > inner.range[0] ||
-            assignment.parent.type !== "ExpressionStatement" ||
-            reference.from.variableScope !== read.from.variableScope
-          ) {
-            return false;
-          }
-          const block = assignment.parent.parent;
-          return (
-            (block.type === "Program" || block.type === "BlockStatement") &&
-            block.range[1] >= inner.range[1]
-          );
-        });
-        return reassigned ? undefined : module;
-      };
-      const reportMember = (node: ESTree.Node, module: string, name: string) => {
-        const members = own(watchedModules, module);
-        const reads = members === undefined ? undefined : own(members, name);
-        if (reads !== undefined) {
-          report(node, `node:${module}'s ${name}`, reads);
-        }
+      /** The default and namespace imports of a watched module, by their specifier, as in `import * as crypto`. */
+      const moduleBindings = new Map<ESTree.Node, string>();
+      /** Returns the watched module a name refers to through a default or namespace import, or undefined. */
+      const importedModule = (node: ESTree.Node): string | undefined => {
+        const definition = referenceOf(context, node)?.resolved?.defs[0];
+        return definition === undefined ? undefined : moduleBindings.get(definition.node);
       };
       /**
        * Reports a platform's global API used outside its adapter. Outside infra, a member that reads the interface
@@ -337,39 +254,54 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           ? member
           : undefined;
       };
-      const watchImport = (node: ESTree.Node, source: string): string | undefined => {
+      /** Reports the import of a module whose import itself reads, and returns its watched exports otherwise. */
+      const watchImport = (
+        node: ESTree.Node,
+        source: string,
+      ): Record<string, string> | undefined => {
         const module = nodeModule(source);
         const whole = own(wholeModules, module);
         if (whole !== undefined) {
           report(node, `node:${module}`, whole);
           return undefined;
         }
-        return Object.hasOwn(watchedModules, module) ? module : undefined;
+        return own(watchedModules, module);
       };
       return {
         ImportDeclaration(node) {
           if (node.importKind === "type") {
             return;
           }
-          const module = watchImport(node, node.source.value);
-          if (module === undefined) {
+          const members = watchImport(node, node.source.value);
+          if (members === undefined) {
             return;
           }
+          const module = nodeModule(node.source.value);
           for (const specifier of node.specifiers) {
-            if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") {
+            if (specifier.type !== "ImportSpecifier") {
+              moduleBindings.set(specifier, module);
               continue;
             }
             const name =
               specifier.imported.type === "Identifier"
                 ? specifier.imported.name
                 : specifier.imported.value;
-            reportMember(specifier, module, name);
+            const reads = specifier.importKind === "type" ? undefined : own(members, name);
+            if (reads !== undefined) {
+              report(specifier, `node:${module}'s ${name}`, reads);
+            }
           }
         },
         ImportExpression(node) {
-          const source = stringOf(node.source);
-          if (source !== undefined) {
-            watchImport(node, source);
+          if (node.source.type === "Literal" && typeof node.source.value === "string") {
+            const members = watchImport(node, node.source.value);
+            if (members !== undefined) {
+              report(
+                node,
+                `node:${nodeModule(node.source.value)}`,
+                Object.values(members)[0] ?? environment,
+              );
+            }
           }
         },
         MemberExpression(node) {
@@ -377,9 +309,13 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           if (member === undefined) {
             return;
           }
-          const module = importedModule(node.object);
-          if (module !== undefined) {
-            reportMember(node, module, member);
+          // `crypto.randomUUID()` through `import * as crypto from "node:crypto"`.
+          const viaImport =
+            node.object.type === "Identifier" ? importedModule(node.object) : undefined;
+          const importedReads =
+            viaImport === undefined ? undefined : own(watchedModules[viaImport] ?? {}, member);
+          if (importedReads !== undefined) {
+            report(node, `node:${viaImport}'s ${member}`, importedReads);
             return;
           }
           if (node.object.type === "MetaProperty") {
@@ -426,24 +362,21 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           }
         },
         // `const { now } = Date` takes the member as `Date.now` does, and `const { fetch } = window` as `window.fetch`.
-        ObjectPattern(node) {
-          const init = node.parent.type === "VariableDeclarator" ? node.parent.init : null;
-          const module = init ? importedModule(init) : thenModule(node);
-          const globalObject = init ? globalObjectName(init) : undefined;
-          const object = init ? globalName(init) : undefined;
+        VariableDeclarator(node) {
+          if (node.id.type !== "ObjectPattern" || node.init === null) {
+            return;
+          }
+          const globalObject = globalObjectName(node.init);
+          const object = globalName(node.init);
           const members =
             globalObject !== undefined
               ? watchedGlobals
               : object === undefined
                 ? undefined
                 : own(memberReads, object);
-          for (const property of node.properties) {
+          for (const property of node.id.properties) {
             const key = keyName(property);
             if (key === undefined) {
-              continue;
-            }
-            if (module !== undefined) {
-              reportMember(property, module, key);
               continue;
             }
             const reads = members === undefined ? undefined : own(members, key);
