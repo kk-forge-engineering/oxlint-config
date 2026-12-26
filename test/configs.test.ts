@@ -123,18 +123,22 @@ await test("a platform added as one entry of the table gets every platform check
     cwd: new URL("platforms", import.meta.url),
     encoding: "utf8",
   });
-  const broken = readdirSync(new URL("platforms", import.meta.url), {
-    recursive: true,
-    encoding: "utf8",
-  })
-    .filter((file) => basename(file).startsWith("bad-"))
+  assert.deepEqual(
+    reports(run.stdout),
+    brokenReports("platforms", "kk-forge-platforms"),
+    run.stdout + run.stderr,
+  );
+});
+
+function brokenReports(fixture: string, plugin: string): string[] {
+  return readdirSync(new URL(fixture, import.meta.url), { recursive: true, encoding: "utf8" })
+    .filter((file) => /^bad-.*\.tsx?$/.test(basename(file)))
     .map(
       (file) =>
-        `${file} kk-forge-platforms(${basename(file).startsWith("bad-env-") ? "environment" : "layers"})`,
+        `${file} ${plugin}(${basename(file).startsWith("bad-env-") ? "environment" : "layers"})`,
     )
     .toSorted((left, right) => left.localeCompare(right));
-  assert.deepEqual(reports(run.stdout), broken, run.stdout + run.stderr);
-});
+}
 
 /**
  * Returns each `<path> <rule>` an oxlint run reports, sorted. It first checks that the run's problem total counts only
@@ -242,12 +246,8 @@ await test("the packed package", async (packedPackage) => {
   const stdouts = new Map<string, string>();
   // A fixture's bad-* files each break one rule, bad-env-* the environment one. test/standalone lays out apps/ and
   // packages/ under a root that declares no workspaces, so it holds no bad-* file and gets no report.
-  for (const { fixture, folders, config = "consumer.json" } of [
-    { fixture: "layers", folders: ["src", "tests"] },
-    { fixture: "monorepo", folders: ["apps", "packages"] },
-    { fixture: "standalone", folders: ["apps", "packages"] },
-    { fixture: "app-pairs", folders: ["apps"], config: "app-pairs.json" },
-  ]) {
+  for (const fixture of ["layers", "monorepo", "standalone", "app-pairs"]) {
+    const config = fixture === "app-pairs" ? "app-pairs.json" : "consumer.json";
     await packedPackage.test(
       `layers.json reports each problem of the ${fixture} fixture and nothing else`,
       () => {
@@ -257,20 +257,11 @@ await test("the packed package", async (packedPackage) => {
           { cwd: new URL(fixture, import.meta.url), encoding: "utf8" },
         );
         stdouts.set(fixture, run.stdout);
-        const broken = folders
-          .flatMap((folder) =>
-            readdirSync(new URL(`${fixture}/${folder}`, import.meta.url), {
-              recursive: true,
-              encoding: "utf8",
-            }).map((file) => `${folder}/${file}`),
-          )
-          .filter((file) => basename(file).startsWith("bad-") && /\.tsx?$/.test(file))
-          .map(
-            (file) =>
-              `${file} kk-forge(${basename(file).startsWith("bad-env-") ? "environment" : "layers"})`,
-          )
-          .toSorted((left, right) => left.localeCompare(right));
-        assert.deepEqual(reports(run.stdout), broken, run.stdout + run.stderr);
+        assert.deepEqual(
+          reports(run.stdout),
+          brokenReports(fixture, "kk-forge"),
+          run.stdout + run.stderr,
+        );
       },
     );
   }
