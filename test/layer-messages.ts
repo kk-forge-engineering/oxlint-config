@@ -11,6 +11,11 @@ export const layerMessages: readonly (readonly [fixture: string, file: string, m
   [
     [
       "layers",
+      "src/entities/item/bad-item.ts",
+      "Only features/a imports entities/item: move it into features/a, since an entity is what two or more of them share.",
+    ],
+    [
+      "layers",
       "src/shared/bad-at-alias.ts",
       `Import @/shared/log through ${subpath}, not through the alias @/.`,
     ],

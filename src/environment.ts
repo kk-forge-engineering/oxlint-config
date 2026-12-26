@@ -108,6 +108,36 @@ function uncast(node: ESTree.Expression): ESTree.Expression {
   return inner;
 }
 
+function awaitedModule(node: ESTree.Expression): string | undefined {
+  const source =
+    node.type === "AwaitExpression" && node.argument.type === "ImportExpression"
+      ? stringOf(node.argument.source)
+      : undefined;
+  return source === undefined ? undefined : nodeModule(source);
+}
+
+function thenModule(parameter: ESTree.Node): string | undefined {
+  const callback = parameter.parent;
+  if (
+    (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") ||
+    callback.params[0] !== parameter
+  ) {
+    return undefined;
+  }
+  const call = callback.parent;
+  if (call.type !== "CallExpression" || call.arguments[0] !== callback) {
+    return undefined;
+  }
+  const { callee } = call;
+  const source =
+    callee.type === "MemberExpression" &&
+    memberName(callee) === "then" &&
+    callee.object.type === "ImportExpression"
+      ? stringOf(callee.object.source)
+      : undefined;
+  return source === undefined ? undefined : nodeModule(source);
+}
+
 /**
  * Returns whether an expression is read only for a platform's interface strings: the object of such a member, or the
  * value a destructuring of only such members reads.
@@ -191,19 +221,43 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
         }
       };
       const isGlobal = (node: ESTree.Node): boolean => isGlobalIn(context, node);
-      /** Maps each default, namespace or awaited import binding to its module. */
-      const moduleBindings = new Map<ESTree.Node, string>();
       const importedModule = (node: ESTree.Expression): string | undefined => {
         const inner = uncast(node);
-        if (inner.type === "AwaitExpression" && inner.argument.type === "ImportExpression") {
-          const source = stringOf(inner.argument.source);
-          return source === undefined ? undefined : nodeModule(source);
+        if (inner.type === "MemberExpression" && memberName(inner) === "default") {
+          return importedModule(inner.object);
         }
         if (inner.type !== "Identifier") {
+          return awaitedModule(inner);
+        }
+        const binding = referenceOf(context, inner)?.resolved;
+        const definition = binding?.defs[0];
+        if (!binding || !definition) {
           return undefined;
         }
-        const definition = referenceOf(context, inner)?.resolved?.defs[0];
-        return definition && moduleBindings.get(definition.node);
+        const { node: declaration, name } = definition;
+        if (
+          declaration.type === "ImportDefaultSpecifier" ||
+          declaration.type === "ImportNamespaceSpecifier"
+        ) {
+          const parent = declaration.parent;
+          return parent.type === "ImportDeclaration" && parent.importKind !== "type"
+            ? nodeModule(parent.source.value)
+            : undefined;
+        }
+        const module =
+          declaration.type === "VariableDeclarator" && declaration.id === name && declaration.init
+            ? awaitedModule(uncast(declaration.init))
+            : thenModule(name);
+        if (module === undefined) {
+          return undefined;
+        }
+        const reassigned = binding.references.some(
+          (reference) =>
+            reference.isWrite() &&
+            !reference.init &&
+            reference.identifier.range[0] < inner.range[0],
+        );
+        return reassigned ? undefined : module;
       };
       const reportMember = (node: ESTree.Node, module: string, name: string) => {
         const members = own(watchedModules, module);
@@ -293,7 +347,6 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           const module = nodeModule(node.source.value);
           for (const specifier of node.specifiers) {
             if (specifier.type !== "ImportSpecifier") {
-              moduleBindings.set(specifier, module);
               continue;
             }
             const name =
@@ -365,29 +418,18 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
           }
         },
         // `const { now } = Date` takes the member as `Date.now` does, and `const { fetch } = window` as `window.fetch`.
-        VariableDeclarator(node) {
-          if (node.init === null) {
-            return;
-          }
-          if (node.id.type === "Identifier" && uncast(node.init).type === "AwaitExpression") {
-            const module = importedModule(node.init);
-            if (module !== undefined) {
-              moduleBindings.set(node, module);
-            }
-          }
-          if (node.id.type !== "ObjectPattern") {
-            return;
-          }
-          const module = importedModule(node.init);
-          const globalObject = globalObjectName(node.init);
-          const object = globalName(node.init);
+        ObjectPattern(node) {
+          const init = node.parent.type === "VariableDeclarator" ? node.parent.init : null;
+          const module = init ? importedModule(init) : thenModule(node);
+          const globalObject = init ? globalObjectName(init) : undefined;
+          const object = init ? globalName(init) : undefined;
           const members =
             globalObject !== undefined
               ? watchedGlobals
               : object === undefined
                 ? undefined
                 : own(memberReads, object);
-          for (const property of node.id.properties) {
+          for (const property of node.properties) {
             const key = keyName(property);
             if (key === undefined) {
               continue;

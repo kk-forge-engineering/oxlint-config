@@ -21,7 +21,7 @@ import {
 import { fileAt, importTarget } from "./places.js";
 
 /** What an exported name is, as its declaration shows. */
-export type Kind = "type" | "component" | "error" | "class" | "function" | "value";
+type Kind = "type" | "component" | "error" | "class" | "function" | "value";
 
 /** A name's declaration: what it is, and the file that declares it. */
 export interface Declared {
