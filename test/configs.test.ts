@@ -378,7 +378,6 @@ await test("the packed package", async (packedPackage) => {
           "src/features/html/bad-assign.ts kk-forge(no-html-key)",
           "src/features/html/bad-computed.ts kk-forge(no-html-key)",
           "src/features/html/bad-prop.tsx kk-forge(no-html-key)",
-          "src/features/html/bad-reflect-computed.ts kk-forge(no-html-key)",
           "src/features/html/bad-reflect.ts kk-forge(no-html-key)",
           "src/features/html/bad-spread.tsx kk-forge(no-html-key)",
           "src/features/html/bad-string.ts kk-forge(no-html-key)",

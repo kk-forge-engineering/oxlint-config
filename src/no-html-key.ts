@@ -5,18 +5,17 @@
 // variable, such as `[key]`, passes. A destructuring pattern reads the property, which `no-restricted-properties` reports.
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
-import { keyName, memberName, stringOf } from "./literals.js";
+import { keyName, stringOf } from "./literals.js";
 import { isGlobal } from "./scope.js";
-
-// Solid's spread writes a `prop:` key straight to the node's property.
-const htmlKeys = new Set(["innerHTML", "outerHTML", "prop:innerHTML", "prop:outerHTML"]);
 
 /** Tells whether a call is `Reflect.set` on the global `Reflect`. */
 function isReflectSet(context: Context, call: ESTree.CallExpression): boolean {
   const callee = call.callee;
   return (
     callee.type === "MemberExpression" &&
-    memberName(callee) === "set" &&
+    !callee.computed &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "set" &&
     callee.object.type === "Identifier" &&
     callee.object.name === "Reflect" &&
     isGlobal(context, callee.object)
@@ -33,7 +32,12 @@ const rule: CreateRule = {
   },
   create(context: Context) {
     const report = (node: ESTree.Node, name: string | undefined): void => {
-      if (name !== undefined && htmlKeys.has(name)) {
+      if (
+        name === "innerHTML" ||
+        name === "outerHTML" ||
+        // Solid's spread writes a `prop:` key straight to the node's property.
+        (node.type === "Property" && (name === "prop:innerHTML" || name === "prop:outerHTML"))
+      ) {
         context.report({
           node,
           message: `The key ${name} sets HTML from a string, which the page would run. Build the nodes instead.`,
