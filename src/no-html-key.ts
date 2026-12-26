@@ -8,6 +8,9 @@ import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 import { keyName, stringOf } from "./literals.js";
 import { isGlobal } from "./scope.js";
 
+// Solid's spread writes a `prop:` key straight to the node's property.
+const htmlKeys = new Set(["innerHTML", "outerHTML", "prop:innerHTML", "prop:outerHTML"]);
+
 /** Tells whether a call is `Reflect.set` on the global `Reflect`. */
 function isReflectSet(context: Context, call: ESTree.CallExpression): boolean {
   const callee = call.callee;
@@ -32,12 +35,7 @@ const rule: CreateRule = {
   },
   create(context: Context) {
     const report = (node: ESTree.Node, name: string | undefined): void => {
-      if (
-        name === "innerHTML" ||
-        name === "outerHTML" ||
-        // Solid's spread writes a `prop:` key straight to the node's property.
-        (node.type === "Property" && (name === "prop:innerHTML" || name === "prop:outerHTML"))
-      ) {
+      if (name !== undefined && htmlKeys.has(name)) {
         context.report({
           node,
           message: `The key ${name} sets HTML from a string, which the page would run. Build the nodes instead.`,
