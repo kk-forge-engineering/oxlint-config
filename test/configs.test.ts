@@ -306,6 +306,12 @@ await test("the packed package", async (packedPackage) => {
     );
   }
 
+  await packedPackage.test("environment reports reads before each reassignment completes", () => {
+    const stdout = stdouts.get("layers") ?? "";
+    assert.match(stdout, /^src\/features\/a\/bad-env-before-write\.ts:2:19:/m);
+    assert.match(stdout, /^src\/features\/a\/bad-env-write-rhs\.ts:2:12:/m);
+  });
+
   await packedPackage.test(
     "layers.json names the problem of each subpath, alias, package count and app pair",
     () => {

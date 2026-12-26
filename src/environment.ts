@@ -108,6 +108,13 @@ function uncast(node: ESTree.Expression): ESTree.Expression {
   return inner;
 }
 
+function moduleObject(node: ESTree.Expression): ESTree.Expression {
+  const inner = uncast(node);
+  return inner.type === "MemberExpression" && memberName(inner) === "default"
+    ? moduleObject(inner.object)
+    : inner;
+}
+
 function awaitedModule(node: ESTree.Expression): string | undefined {
   const source =
     node.type === "AwaitExpression" && node.argument.type === "ImportExpression"
@@ -222,14 +229,12 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
       };
       const isGlobal = (node: ESTree.Node): boolean => isGlobalIn(context, node);
       const importedModule = (node: ESTree.Expression): string | undefined => {
-        const inner = uncast(node);
-        if (inner.type === "MemberExpression" && memberName(inner) === "default") {
-          return importedModule(inner.object);
-        }
+        const inner = moduleObject(node);
         if (inner.type !== "Identifier") {
           return awaitedModule(inner);
         }
-        const binding = referenceOf(context, inner)?.resolved;
+        const read = referenceOf(context, inner);
+        const binding = read?.resolved;
         const definition = binding?.defs[0];
         if (!binding || !definition) {
           return undefined;
@@ -246,17 +251,29 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
         }
         const module =
           declaration.type === "VariableDeclarator" && declaration.id === name && declaration.init
-            ? awaitedModule(uncast(declaration.init))
+            ? awaitedModule(moduleObject(declaration.init))
             : thenModule(name);
         if (module === undefined) {
           return undefined;
         }
-        const reassigned = binding.references.some(
-          (reference) =>
-            reference.isWrite() &&
-            !reference.init &&
-            reference.identifier.range[0] < inner.range[0],
-        );
+        const reassigned = binding.references.some((reference) => {
+          const assignment = reference.identifier.parent;
+          if (
+            assignment.type !== "AssignmentExpression" ||
+            assignment.left !== reference.identifier ||
+            assignment.operator !== "=" ||
+            assignment.range[1] > inner.range[0] ||
+            assignment.parent.type !== "ExpressionStatement" ||
+            reference.from.variableScope !== read.from.variableScope
+          ) {
+            return false;
+          }
+          const block = assignment.parent.parent;
+          return (
+            (block.type === "Program" || block.type === "BlockStatement") &&
+            block.range[1] >= inner.range[1]
+          );
+        });
         return reassigned ? undefined : module;
       };
       const reportMember = (node: ESTree.Node, module: string, name: string) => {
