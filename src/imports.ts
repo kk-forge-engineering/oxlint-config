@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseSync, Visitor } from "oxc-parser";
+import { parseSync } from "oxc-parser";
 
 import { stringOf } from "./literals.js";
 import { testFile } from "./places.js";
@@ -54,24 +54,20 @@ export function importSpecifiers(file: string): string[] {
     return known.specifiers;
   }
   const code = readFileSync(file, "utf8");
-  const parsed = parseSync(file, code);
-  const { module } = parsed;
+  const { module } = parseSync(file, code);
   const specifiers = [
     ...module.staticImports.map((entry) => entry.moduleRequest.value),
     ...module.staticExports.flatMap((entry) =>
       entry.entries.flatMap((name) => (name.moduleRequest ? [name.moduleRequest.value] : [])),
     ),
+    ...module.dynamicImports.flatMap(({ moduleRequest }) => {
+      const source = code.slice(moduleRequest.start, moduleRequest.end);
+      const [statement] = parseSync(file, source).program.body;
+      const value =
+        statement?.type === "ExpressionStatement" ? stringOf(statement.expression) : undefined;
+      return value === undefined ? [] : [value];
+    }),
   ];
-  if (module.dynamicImports.length > 0) {
-    new Visitor({
-      ImportExpression(node) {
-        const source = stringOf(node.source);
-        if (source !== undefined) {
-          specifiers.push(source);
-        }
-      },
-    }).visit(parsed.program);
-  }
   read.set(file, { mtimeMs, size, specifiers });
   return specifiers;
 }
