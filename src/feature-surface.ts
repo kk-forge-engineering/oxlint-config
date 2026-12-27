@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 
 import type { Class, Declaration, ParamPattern } from "oxc-parser";
 
-import { exportsOf, isDeclaration, type Kind, programOf } from "./exported-names.js";
+import { exportsOf, isDeclaration, programOf } from "./exported-names.js";
 import type { Place } from "./places.js";
 
 /** A problem the check reports, by the offsets of the export it reports on. */
@@ -61,10 +61,7 @@ function runtimeAfter(inside: string, prefix: string): string | undefined | null
   return runtime === "" || runtime.includes("/") ? null : runtime;
 }
 
-const what: Record<Kind, string> = {
-  type: "a type",
-  component: "a component",
-  error: "an error class",
+const what = {
   class: "a class",
   function: "a free function",
   value: "a value",

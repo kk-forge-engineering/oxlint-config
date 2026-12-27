@@ -2,7 +2,7 @@
 // modules: a folder with an exports.ts, which code outside that folder imports only through its exports.ts.
 import { dirname, join, sep } from "node:path";
 
-import { fileAt, importTarget, isFeatureInfra, pathFrom, type Place } from "./places.js";
+import { fileAt, importTarget, pathFrom, type Place } from "./places.js";
 
 /** Returns whether `path` is `folder` or sits inside it. */
 const isWithin = (path: string, folder: string): boolean =>
@@ -23,7 +23,7 @@ export function innerModuleProblem({
   specifier: string;
   to: Place;
 }): string | undefined {
-  if (to.file || to.layer === "features" || isFeatureInfra(to) || !isWithin(filename, to.module)) {
+  if (to.file || to.layer === "features" || !isWithin(filename, to.module)) {
     return undefined;
   }
   const target = importTarget(filename, specifier);

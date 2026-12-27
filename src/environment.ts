@@ -6,7 +6,7 @@
 // `no-console` in `typescript.json`.
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
-import { keyName, stringOf } from "./literals.js";
+import { keyName, memberName } from "./literals.js";
 import { isFeatureInfra, isTestKit, place, testFile } from "./places.js";
 import { newPlatformChecks, type Platform, platforms, portAdvice } from "./platforms.js";
 import { UnitKind, unitOfRoot } from "./repository.js";
@@ -106,14 +106,6 @@ function uncast(node: ESTree.Expression): ESTree.Expression {
     inner = inner.expression;
   }
   return inner;
-}
-
-/** Returns the member a member expression reads by name: `x.name`, `x["name"]` or `` x[`name`] ``, or undefined. */
-function memberName(node: ESTree.MemberExpression): string | undefined {
-  if (!node.computed) {
-    return node.property.type === "Identifier" ? node.property.name : undefined;
-  }
-  return stringOf(node.property);
 }
 
 /**
@@ -384,12 +376,14 @@ export function newEnvironmentRule(list: readonly Platform[] = platforms): Creat
                 : own(memberReads, object);
           for (const property of node.id.properties) {
             const key = keyName(property);
-            const reads =
-              members === undefined || key === undefined ? undefined : own(members, key);
+            if (key === undefined) {
+              continue;
+            }
+            const reads = members === undefined ? undefined : own(members, key);
             if (reads !== undefined) {
               report(property, `${globalObject ?? object}.${key}`, reads);
             }
-            if (globalObject !== undefined && key !== undefined) {
+            if (globalObject !== undefined) {
               reportPlatform(property, `${globalObject}.${key}`, key);
             }
           }

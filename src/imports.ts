@@ -5,16 +5,11 @@ import { join } from "node:path";
 
 import { parseSync } from "oxc-parser";
 
+import { stringOf } from "./literals.js";
 import { testFile } from "./places.js";
 
 /** Matches the extension of a JavaScript or TypeScript source file, a `.d.ts` file included. */
 export const sourceFile = /\.[cm]?[jt]sx?$/;
-
-/**
- * Matches a string literal, or a template literal without a placeholder, that names a dynamic
- * import's module. The checks count no other dynamic import.
- */
-const literal = /^(["'`])([^"'`$]*)\1$/;
 
 /**
  * Returns the source files under a folder, less tests, `node_modules` and dot folders, or none when
@@ -65,9 +60,12 @@ export function importSpecifiers(file: string): string[] {
     ...module.staticExports.flatMap((entry) =>
       entry.entries.flatMap((name) => (name.moduleRequest ? [name.moduleRequest.value] : [])),
     ),
-    ...module.dynamicImports.flatMap((entry) => {
-      const match = literal.exec(code.slice(entry.moduleRequest.start, entry.moduleRequest.end));
-      return match?.[2] === undefined ? [] : [match[2]];
+    ...module.dynamicImports.flatMap(({ moduleRequest }) => {
+      const source = code.slice(moduleRequest.start, moduleRequest.end);
+      const [statement] = parseSync(file, source).program.body;
+      const value =
+        statement?.type === "ExpressionStatement" ? stringOf(statement.expression) : undefined;
+      return value === undefined ? [] : [value];
     }),
   ];
   read.set(file, { mtimeMs, size, specifiers });

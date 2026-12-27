@@ -7,10 +7,6 @@ export class BUseCases {
   constructor({ retries }: BUseCasesOptions) {
     this.retries = retries;
   }
-
-  attempts(): number {
-    return this.retries + 1;
-  }
 }
 
 // An overload's signature is the factory too.

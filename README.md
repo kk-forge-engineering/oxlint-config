@@ -6,9 +6,9 @@ Each preset owns one concern, so a package extends only the ones that describe i
 
 | Package                               | Presets                                                                           |
 | ------------------------------------- | --------------------------------------------------------------------------------- |
-| TypeScript library                    | `typescript.json`                                                                 |
-| TypeScript library tested with vitest | `typescript.json`, `vitest.json`                                                  |
-| Solid library                         | `typescript.json`, `solid.json`, `vitest.json`                                    |
+| TypeScript library                    | `typescript.json`, `layers.json`                                                  |
+| TypeScript library tested with vitest | `typescript.json`, `layers.json`, `vitest.json`                                   |
+| Solid library                         | `typescript.json`, `solid.json`, `layers.json`, `vitest.json`                     |
 | Node service or CLI                   | `typescript.json`, `layers.json`, `vitest.json`                                   |
 | Solid web app                         | `typescript.json`, `solid.json`, `layers.json`, `vitest.json`                     |
 | WXT extension with Solid              | `typescript.json`, `solid.json`, `layers.json`, `wxt.json`, `vitest.json`         |
@@ -20,7 +20,7 @@ Each preset owns one concern, so a package extends only the ones that describe i
   - `no-deprecated`, so a deprecated API is replaced when it is first used, not when it is removed.
   - The `no-unnecessary-*` family, `no-extraneous-class` and `import/no-named-as-default-member`: a cast, conversion, comparison, template or type parameter that changes nothing, a class of only statics, which is a module with extra syntax, and a default import read for a name the module also exports.
   - `eqeqeq`, keeping `== null`, which tests for both `null` and `undefined`. `curly`, so a guard is never one line without braces. `max-lines` at 450 lines of code, the size past which code-style.md splits a file. Blank lines and comments do not count, since they carry no logic. A flat command dispatch, which code-style.md measures by its longest arm, takes a disable comment with that reason.
-  - `no-console`, everywhere but `src/infra/`, the one layer that writes output. core.md vendors the console sink into `src/infra/logger`. An entrypoint prints a CLI's result with `process.stdout.write`.
+  - `no-console`, except in tests, `src/infra/` and `src/features/*/infra/`. core.md vendors the console sink into `src/infra/logger`. An entrypoint prints a CLI's result with `process.stdout.write`.
   - `no-alert`, so no native `alert`, `confirm` or `prompt` blocks the page: a library's window replaces each. `no-restricted-properties` on `innerHTML`, `outerHTML` and `insertAdjacentHTML`, since a string of HTML would run in the page: the text goes in as nodes. It also covers `self.alert`, `self.confirm` and `self.prompt`, which `no-alert` misses. `kk-forge/no-html-key` fails the key `innerHTML` or `outerHTML` in an object literal or as the key `Reflect.set` takes, as in `Object.assign(node, { innerHTML: text })` or `<div {...{ innerHTML: text }} />`, and Solid's `prop:innerHTML` and `prop:outerHTML` keys of a spread: such an object sets the property without reading it, so neither `no-restricted-properties` nor `solid/no-innerhtml` sees it. The rule reads the key as written, a name, a string, or a computed string or template without an expression, so a key computed from a variable passes. A test may set HTML from a string, since that page is one no user sees, and a native dialog stays banned in a test. oxlint replaces a rule's options rather than merging them, so in a test file the preset's override for tests also replaces a consumer's own `no-restricted-properties` list. A consumer that wants its restrictions in tests repeats them in an override of its own for `**/*.test.*`, `**/*.spec.*` and `**/tests/**`.
   - `import/no-unassigned-import`, so a side-effect import such as `import "./setup"` fails, since assembly is an explicit call. It allows `*.css`, and a `*.d.ts` file, where `import "x"` makes a module augmentation.
   - `kk-forge/no-index-files`, which rejects a file named `index.ts`, `index.tsx`, `index.js` or `index.jsx`, since tooling resolves that name implicitly. A module's surface is its `exports.ts`.
@@ -82,7 +82,7 @@ A Solid package also installs `eslint-plugin-solid` 0.20 or later. The presets n
 
 The package's lint script runs bare `oxlint`, and its fix script `oxlint --fix`, over the whole package. `.gitignore` and the config's `ignorePatterns` say what to skip, so tests, build scripts and tool configs are linted too. A folder list such as `oxlint src` leaves the rest unlinted, and no rule in a preset can see that.
 
-The table above names the rest of `extends`. A library keeps `layers.json` too, since a package lays out its code in the same layers as an app. A package's own rules go below `extends` and win. A package's config holds only exceptions about its own files or names, each with its reason. A rule that would suit any package belongs in a preset.
+The table above names the rest of `extends`. A package's own rules go below `extends` and win. A package's config holds only exceptions about its own files or names, each with its reason. A rule that would suit any package belongs in a preset.
 
 ## WXT
 

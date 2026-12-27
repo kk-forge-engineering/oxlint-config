@@ -1,4 +1,4 @@
-// The problem layers.json names for each case of #src/, the aliases and the app pairs, by fixture and file. test/configs.test.ts
+// The problem layers.json names for subpaths, aliases, package counts and app pairs, by fixture and file. test/configs.test.ts
 // holds each report to its message, so a case that fails for another reason fails the test.
 const subpath = '#src/, which package.json declares as "imports": { "#src/*": "./src/*" }';
 const built = '"imports": { "#src/*": { "source": "./src/*", "default": "./dist/*" } }';
@@ -9,6 +9,11 @@ const forbidden =
 
 export const layerMessages: readonly (readonly [fixture: string, file: string, message: string])[] =
   [
+    [
+      "layers",
+      "src/entities/item/bad-item.ts",
+      "Only features/a imports entities/item: move it into features/a, since an entity is what two or more of them share.",
+    ],
     [
       "layers",
       "src/shared/bad-at-alias.ts",
@@ -41,6 +46,16 @@ export const layerMessages: readonly (readonly [fixture: string, file: string, m
     ],
     ["layers", "src/features/a/bad-alias.ts", "features may not import features."],
     ["layers", "src/entities/user/bad-alias.ts", "entities may not import features."],
+    [
+      "monorepo",
+      "packages/lonely/src/shared/bad-one-app.ts",
+      "Only apps/web imports @mono/lonely, and no other package does: move it into apps/web, since a package holds the code that two or more apps use.",
+    ],
+    [
+      "monorepo",
+      "packages/unused/src/shared/bad-no-app.ts",
+      "No app or other package imports @mono/unused: delete it, since a package holds the code that two or more apps use.",
+    ],
     ["monorepo", "apps/web/src/shared/bad-subpath-layer.ts", "shared may not import entrypoints."],
     [
       "monorepo",

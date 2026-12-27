@@ -7,10 +7,6 @@ export class BadSurfaceUseCases {
   constructor(retries: number) {
     this.retries = retries;
   }
-
-  attempts(): number {
-    return this.retries + 1;
-  }
 }
 
 export function newBadSurfaceUseCases(retries: number): BadSurfaceUseCases {

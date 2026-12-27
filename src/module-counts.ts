@@ -26,25 +26,12 @@ interface Target {
   module: string;
 }
 
-/**
- * Holds the modules each file imports, with the specifiers they were placed from. `importSpecifiers` returns the same
- * array until the file changes, so the checks place a file's imports again only after it changes.
- */
-const imports = new Map<string, { specifiers: string[]; targets: Target[] }>();
-
 /** Returns the modules in the layers that a file imports. */
 function importedModules(file: string): Target[] {
-  const specifiers = importSpecifiers(file);
-  const known = imports.get(file);
-  if (known?.specifiers === specifiers) {
-    return known.targets;
-  }
-  const targets = specifiers.flatMap((specifier) => {
+  return importSpecifiers(file).flatMap((specifier) => {
     const to = placeOfImport(file, specifier);
     return to ? [{ layer: to.layer, module: to.module }] : [];
   });
-  imports.set(file, { specifiers, targets });
-  return targets;
 }
 
 /** Returns a module's name as the reports print it, such as `features/a`. */
@@ -82,7 +69,7 @@ export interface ImporterRoot {
 
 /**
  * Returns the names of the modules of `consumerLayers`, other than `entity` itself, that import the entities module
- * `entity`, sorted. A module of an app in `importers` counts too, named with its app, as `apps/a/features/x`.
+ * `entity`. A module of an app in `importers` counts too, named with its app, as `apps/a/features/x`.
  */
 function consumersOf(root: string, entity: string, importers: readonly ImporterRoot[]): string[] {
   const named = (from: string, prefix: string) =>
@@ -94,15 +81,15 @@ function consumersOf(root: string, entity: string, importers: readonly ImporterR
   return [
     ...named(root, ""),
     ...importers.flatMap((importer) => named(importer.root, `${importer.app}/`)),
-  ].toSorted((left, right) => left.localeCompare(right));
+  ];
 }
 
-/** Returns the names of the features modules that the files of an orchestration module import, sorted. */
+/** Returns the distinct features an orchestration module imports. */
 function featuresOf(root: string, module: string): string[] {
   const features = (moduleImports(root).get(module) ?? []).flatMap((to) =>
     to.layer === "features" ? [nameOf(root, to.module)] : [],
   );
-  return [...new Set(features)].toSorted((left, right) => left.localeCompare(right));
+  return [...new Set(features)];
 }
 
 /**

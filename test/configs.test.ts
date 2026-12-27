@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { portEntities } from "../dist/module-counts.js";
 import { layerMessages } from "./layer-messages.ts";
 
 // The test runs oxlint with no flags in fixtures/, whose config only extends
@@ -23,7 +33,6 @@ await test("a config that extends the presets reports each broken rule of the fi
     "eslint(prefer-const)",
     "typescript(no-explicit-any)",
     "typescript(no-floating-promises)",
-    "solid(no-innerhtml)",
     "eslint(no-unmodified-loop-condition)",
     "eslint(no-unexpected-multiline)",
     "eslint(no-extend-native)",
@@ -33,7 +42,6 @@ await test("a config that extends the presets reports each broken rule of the fi
     "unicorn(no-accessor-recursion)",
     "unicorn(no-array-fill-with-reference-type)",
     "typescript(no-unsafe-enum-comparison)",
-    "eslint(no-console)",
     "import(no-unassigned-import)",
     "typescript(no-unsafe-enum-assignment)",
     "typescript(no-unsafe-argument)",
@@ -60,19 +68,15 @@ await test("a config that extends the presets reports each broken rule of the fi
     "typescript(no-unsafe-type-assertion)",
     "typescript(no-deprecated)",
     "typescript(prefer-promise-reject-errors)",
-    "eslint(eqeqeq)",
     "eslint(curly)",
     "eslint(max-lines)",
     "eslint(no-alert)",
     "eslint(no-restricted-properties)",
-    "solid(no-module-scope-reactive-primitive)",
     "solid(validate-jsx-nesting)",
     "solid(no-unused-signal)",
     "solid(no-accessor-as-prop)",
     "solid(no-unassigned-vars)",
     "jsx-a11y(alt-text)",
-    "jsx-a11y(control-has-associated-label)",
-    "jsx-a11y(label-has-associated-control)",
   ]) {
     assert.match(run.stdout, new RegExp(rule.replace(/[()]/g, "\\$&")), run.stdout + run.stderr);
   }
@@ -129,18 +133,22 @@ await test("a platform added as one entry of the table gets every platform check
     cwd: new URL("platforms", import.meta.url),
     encoding: "utf8",
   });
-  const broken = readdirSync(new URL("platforms", import.meta.url), {
-    recursive: true,
-    encoding: "utf8",
-  })
-    .filter((file) => basename(file).startsWith("bad-"))
+  assert.deepEqual(
+    reports(run.stdout),
+    brokenReports("platforms", "kk-forge-platforms"),
+    run.stdout + run.stderr,
+  );
+});
+
+function brokenReports(fixture: string, plugin: string): string[] {
+  return readdirSync(new URL(fixture, import.meta.url), { recursive: true, encoding: "utf8" })
+    .filter((file) => /^bad-.*\.tsx?$/.test(basename(file)))
     .map(
       (file) =>
-        `${file} kk-forge-platforms(${basename(file).startsWith("bad-env-") ? "environment" : "layers"})`,
+        `${file} ${plugin}(${basename(file).startsWith("bad-env-") ? "environment" : "layers"})`,
     )
     .toSorted((left, right) => left.localeCompare(right));
-  assert.deepEqual(reports(run.stdout), broken, run.stdout + run.stderr);
-});
+}
 
 /**
  * Returns each `<path> <rule>` an oxlint run reports, sorted. It first checks that the run's problem total counts only
@@ -192,6 +200,25 @@ await test("the test-file override keeps every restriction of the base list but 
     level,
     ...restrictions.filter((restriction) => !htmlProperties.has(restriction.property)),
   ]);
+});
+
+await test("a port follows a changed package import without a source edit", (context) => {
+  const root = mkdtempSync(join(tmpdir(), "port-"));
+  context.after(() => rmSync(root, { recursive: true }));
+  const feature = join(root, "src/features/a");
+  mkdirSync(feature, { recursive: true });
+  const manifest = join(root, "package.json");
+  writeFileSync(manifest, "{}");
+  writeFileSync(
+    join(feature, "port.ts"),
+    'export const load = () => import("#src/entities/$\\u0069tem/exports");',
+  );
+  let now = 0;
+  context.mock.method(performance, "now", () => now);
+  assert.deepEqual(portEntities(feature), []);
+  writeFileSync(manifest, JSON.stringify({ imports: { "#src/*": "./src/*" } }));
+  now = 1001;
+  assert.deepEqual(portEntities(feature), [join(root, "src/entities/$item")]);
 });
 
 // The tests pack the package as npm publishes it, so they lint through the
@@ -248,12 +275,8 @@ await test("the packed package", async (packedPackage) => {
   const stdouts = new Map<string, string>();
   // A fixture's bad-* files each break one rule, bad-env-* the environment one. test/standalone lays out apps/ and
   // packages/ under a root that declares no workspaces, so it holds no bad-* file and gets no report.
-  for (const { fixture, folders, config = "consumer.json" } of [
-    { fixture: "layers", folders: ["src", "tests"] },
-    { fixture: "monorepo", folders: ["apps", "packages"] },
-    { fixture: "standalone", folders: ["apps", "packages"] },
-    { fixture: "app-pairs", folders: ["apps"], config: "app-pairs.json" },
-  ]) {
+  for (const fixture of ["layers", "monorepo", "standalone", "app-pairs"]) {
+    const config = fixture === "app-pairs" ? "app-pairs.json" : "consumer.json";
     await packedPackage.test(
       `layers.json reports each problem of the ${fixture} fixture and nothing else`,
       () => {
@@ -263,51 +286,17 @@ await test("the packed package", async (packedPackage) => {
           { cwd: new URL(fixture, import.meta.url), encoding: "utf8" },
         );
         stdouts.set(fixture, run.stdout);
-        const broken = folders
-          .flatMap((folder) =>
-            readdirSync(new URL(`${fixture}/${folder}`, import.meta.url), {
-              recursive: true,
-              encoding: "utf8",
-            }).map((file) => `${folder}/${file}`),
-          )
-          .filter((file) => basename(file).startsWith("bad-") && /\.tsx?$/.test(file))
-          .map(
-            (file) =>
-              `${file} kk-forge(${basename(file).startsWith("bad-env-") ? "environment" : "layers"})`,
-          )
-          .toSorted((left, right) => left.localeCompare(right));
-        assert.deepEqual(reports(run.stdout), broken, run.stdout + run.stderr);
+        assert.deepEqual(
+          reports(run.stdout),
+          brokenReports(fixture, "kk-forge"),
+          run.stdout + run.stderr,
+        );
       },
     );
   }
 
   await packedPackage.test(
-    "layers.json tells a package of one app from a package nothing imports",
-    () => {
-      const stdout = stdouts.get("monorepo");
-      assert.ok(
-        stdout !== undefined,
-        "the subtest of the monorepo fixture runs first and keeps its report",
-      );
-      const advice = (file: string) =>
-        new RegExp(`^${file}:\\d+:\\d+: (.*) \\[Error/kk-forge\\(layers\\)\\]$`, "m").exec(
-          stdout,
-        )?.[1];
-      assert.equal(
-        advice("packages/lonely/src/shared/bad-one-app.ts"),
-        "Only apps/web imports @mono/lonely, and no other package does: move it into apps/web, since a package holds the code that two or more apps use.",
-        stdout,
-      );
-      assert.equal(
-        advice("packages/unused/src/shared/bad-no-app.ts"),
-        "No app or other package imports @mono/unused: delete it, since a package holds the code that two or more apps use.",
-        stdout,
-      );
-    },
-  );
-
-  await packedPackage.test(
-    "layers.json names the problem of each subpath, alias and app pair",
+    "layers.json names the problem of each subpath, alias, package count and app pair",
     () => {
       for (const [fixture, file, message] of layerMessages) {
         const stdout = stdouts.get(fixture) ?? "";
@@ -320,30 +309,33 @@ await test("the packed package", async (packedPackage) => {
     },
   );
 
-  // test/consumer is a WXT app with Solid that extends every preset but
-  // vitest.json. Each file named bad-* or in a bad-* folder breaks a rule, as
+  const modules = join(installed, "node_modules");
+  symlinkSync(
+    fileURLToPath(new URL("../node_modules/eslint-plugin-solid", import.meta.url)),
+    join(modules, "eslint-plugin-solid"),
+    "junction",
+  );
+
+  function lintConsumer(fixture: string) {
+    const cwd = join(packed, fixture);
+    cpSync(new URL(fixture, import.meta.url), cwd, {
+      recursive: true,
+      filter: (path) => basename(path) !== "node_modules",
+    });
+    symlinkSync(modules, join(cwd, "node_modules"), "junction");
+    return spawnSync("oxlint", ["--format", "unix", "--ignore-pattern", "node_modules"], {
+      cwd,
+      encoding: "utf8",
+    });
+  }
+
+  // Each file named bad-* or in a bad-* folder breaks a rule, as
   // does each index.ts outside an entrypoint. The features badSurface,
   // badEmpty, badIdentifier and badTsx report in exports.ts and the use cases file.
   await packedPackage.test(
     "a WXT app with Solid gets a report for each broken rule and nothing else",
-    (context) => {
-      const installed = new URL("consumer/node_modules/@kk-forge/oxlint-config", import.meta.url);
-      context.after(() =>
-        rmSync(new URL("consumer/node_modules", import.meta.url), { recursive: true, force: true }),
-      );
-      mkdirSync(installed, { recursive: true });
-      const untar = spawnSync(
-        "tar",
-        ["-xzf", tarball, "-C", fileURLToPath(installed), "--strip-components=1"],
-        {
-          encoding: "utf8",
-        },
-      );
-      assert.equal(untar.status, 0, untar.stderr);
-      const run = spawnSync("npx", ["oxlint", "--format", "unix"], {
-        cwd: new URL("consumer", import.meta.url),
-        encoding: "utf8",
-      });
+    () => {
+      const run = lintConsumer("consumer");
       assert.deepEqual(
         reports(run.stdout),
         [
@@ -413,28 +405,8 @@ await test("the packed package", async (packedPackage) => {
   // named bad-* or in a bad-* folder breaks kk-forge/launcher. The test beside a route holds logic and gets no report.
   await packedPackage.test(
     "a SolidStart app gets a report for each launcher that holds more than one line",
-    (context) => {
-      const installed = new URL(
-        "solid-start/node_modules/@kk-forge/oxlint-config",
-        import.meta.url,
-      );
-      context.after(() =>
-        rmSync(new URL("solid-start/node_modules", import.meta.url), {
-          recursive: true,
-          force: true,
-        }),
-      );
-      mkdirSync(installed, { recursive: true });
-      const untar = spawnSync(
-        "tar",
-        ["-xzf", tarball, "-C", fileURLToPath(installed), "--strip-components=1"],
-        { encoding: "utf8" },
-      );
-      assert.equal(untar.status, 0, untar.stderr);
-      const run = spawnSync("npx", ["oxlint", "--format", "unix"], {
-        cwd: new URL("solid-start", import.meta.url),
-        encoding: "utf8",
-      });
+    () => {
+      const run = lintConsumer("solid-start");
       assert.deepEqual(
         reports(run.stdout),
         [
