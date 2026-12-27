@@ -158,4 +158,6 @@ A project that `layers.json` checks moves to subpath imports:
 
 ## Release
 
+Record changes for package users under `## [Unreleased]` in `CHANGELOG.md` and move them to `## [X.Y.Z] - YYYY-MM-DD` for the release. The GitHub Release takes its notes from that version section.
+
 Raise `version` in package.json and merge to main. A release that fails code the last release passed, such as a new rule, is a new major. CI publishes to npm once the `production` environment approves.
