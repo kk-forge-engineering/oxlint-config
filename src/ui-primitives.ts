@@ -45,11 +45,9 @@ function controlName(filename: string, name: string): string | undefined {
   if (!target) {
     return name;
   }
-  const path = target.replaceAll("\\", "/");
-  const marker = "/node_modules/";
-  const start = path.lastIndexOf(marker);
-  if (start >= 0) {
-    return path.slice(start + marker.length);
+  const entry = target.replaceAll("\\", "/").split("/node_modules/").at(-1);
+  if (entry && controls.has(entry)) {
+    return entry;
   }
   // A wildcard path can miss every local file. TypeScript then tries the package name.
   return isPresent(target) ? undefined : name;
