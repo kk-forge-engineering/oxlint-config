@@ -1,0 +1,25 @@
+{
+  "jsPlugins": ["./dist/plugin.js"],
+  "rules": {
+    "kk-forge/ui-primitives": "error",
+    "kk-forge/shared-tabs": "error"
+  },
+  "overrides": [
+    {
+      // Shared controls implement the widgets. Tests and stories may exercise a primitive in isolation.
+      "files": [
+        "**/src/shared/ui/**",
+        "**/tests/**",
+        "**/src/**/testing/**",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/*.stories.*",
+        "**/*.story.*"
+      ],
+      "rules": {
+        "kk-forge/ui-primitives": "off",
+        "kk-forge/shared-tabs": "off"
+      }
+    }
+  ]
+}

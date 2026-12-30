@@ -3,6 +3,7 @@
     "./node_modules/@kk-forge/oxlint-config/typescript.json",
     "./node_modules/@kk-forge/oxlint-config/solid.json",
     "./node_modules/@kk-forge/oxlint-config/layers.json",
+    "./node_modules/@kk-forge/oxlint-config/ui.json",
     "./node_modules/@kk-forge/oxlint-config/wxt.json"
   ],
   // The app imports packages it does not install, so their values type as any and the type-aware rules would report

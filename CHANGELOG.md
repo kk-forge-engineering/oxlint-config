@@ -4,6 +4,10 @@ Earlier releases are on [GitHub](https://github.com/kk-forge-engineering/oxlint-
 
 ## [Unreleased]
 
+### Added
+
+- The optional `ui.json` preset flags direct imports of selected UI primitives and hand-built tab lists outside `src/shared/ui`.
+
 ### Fixed
 
 - Layer checks count literal dynamic imports with dollar signs or escaped characters in module paths.

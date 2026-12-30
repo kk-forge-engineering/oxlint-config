@@ -9,6 +9,8 @@ import noConditionalMap from "./no-conditional-map.js";
 import noHtmlKey from "./no-html-key.js";
 import noIndexFiles from "./no-index-files.js";
 import noInlineSvg from "./no-inline-svg.js";
+import sharedTabs from "./shared-tabs.js";
+import uiPrimitives from "./ui-primitives.js";
 import wxtEntrypointFolder from "./wxt-entrypoint-folder.js";
 
 const plugin: Plugin = {
@@ -21,6 +23,8 @@ const plugin: Plugin = {
     "no-html-key": noHtmlKey,
     "no-index-files": noIndexFiles,
     "no-inline-svg": noInlineSvg,
+    "shared-tabs": sharedTabs,
+    "ui-primitives": uiPrimitives,
     "wxt-entrypoint-folder": wxtEntrypointFolder,
   },
 };
