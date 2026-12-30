@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
-
 import type { Context, CreateRule, ESTree } from "@oxlint/plugins";
 
 import { stringOf } from "./literals.js";
+import { isPresent } from "./places.js";
 import { isGlobal } from "./scope.js";
 import { aliasTarget } from "./tsconfig.js";
 
@@ -37,19 +36,23 @@ const controls = new Set([
   ].map((name) => `@ui-sdk/solid/${name}`),
 ]);
 
-/** Reads a bare package name or a paths alias to its entry under node_modules. */
+/** Reads a bare package name or a `paths` alias to its entry under `node_modules`. */
 function controlName(filename: string, name: string): string | undefined {
-  if (name.startsWith(".") || name.startsWith("#")) {
+  if (name.startsWith(".")) {
     return undefined;
   }
-  const target = aliasTarget(filename, name, existsSync);
+  const target = aliasTarget(filename, name, isPresent);
   if (!target) {
     return name;
   }
   const path = target.replaceAll("\\", "/");
   const marker = "/node_modules/";
   const start = path.lastIndexOf(marker);
-  return start < 0 ? undefined : path.slice(start + marker.length);
+  if (start >= 0) {
+    return path.slice(start + marker.length);
+  }
+  // A wildcard path can miss every local file. TypeScript then tries the package name.
+  return isPresent(target) ? undefined : name;
 }
 
 const rule: CreateRule = {
@@ -87,7 +90,8 @@ const rule: CreateRule = {
       ExportNamedDeclaration(node) {
         if (
           node.exportKind !== "type" &&
-          node.specifiers.some((item) => item.exportKind !== "type")
+          (node.specifiers.length === 0 ||
+            node.specifiers.some((item) => item.exportKind !== "type"))
         ) {
           check(node.source);
         }

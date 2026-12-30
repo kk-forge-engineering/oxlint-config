@@ -25,3 +25,4 @@ export const Form = (props: { role: string }) => (
 export * from "@corvu/utils";
 export * from "@ui-sdk/solid/text-match";
 export * from "@ui-sdk/solid/package.json";
+export * from "local";

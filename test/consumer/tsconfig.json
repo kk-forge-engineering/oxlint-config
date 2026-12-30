@@ -2,7 +2,12 @@
   "compilerOptions": {
     "module": "nodenext",
     "strict": true,
-    "paths": { "controls/*": ["./node_modules/@ui-sdk/solid/*"] },
+    "paths": {
+      "*": ["./vendor/*"],
+      "controls/*": ["./node_modules/@ui-sdk/solid/*"],
+      "#controls/*": ["./node_modules/@ui-sdk/solid/*"],
+      "local": ["./vendor/local", "./node_modules/@ui-sdk/solid/button"]
+    },
     "noEmit": true,
     "jsx": "preserve",
     "jsxImportSource": "solid-js"

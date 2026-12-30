@@ -95,7 +95,7 @@ export function fileAt(path: string): string | undefined {
 }
 
 /** Returns whether a path names a folder or a file, with or without its extension. */
-const isPresent = (path: string): boolean => existsSync(path) || fileAt(path) !== undefined;
+export const isPresent = (path: string): boolean => existsSync(path) || fileAt(path) !== undefined;
 
 /** Returns the path a specifier names from `filename`, or undefined for a package or a `#` import
  * of the wrong form. A `#` specifier resolves through package.json `imports`, another bare one
