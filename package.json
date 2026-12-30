@@ -11,6 +11,7 @@
   "files": [
     "typescript.json",
     "solid.json",
+    "ui.json",
     "layers.json",
     "wxt.json",
     "solid-start.json",

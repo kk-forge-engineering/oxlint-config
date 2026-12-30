@@ -84,6 +84,15 @@ The package's lint script runs bare `oxlint`, and its fix script `oxlint --fix`,
 
 The table above names the rest of `extends`. A package's own rules go below `extends` and win. A package's config holds only exceptions about its own files or names, each with its reason. A rule that would suit any package belongs in a preset.
 
+## Shared controls
+
+If your project keeps controls in `src/shared/ui`, add `"./node_modules/@kk-forge/oxlint-config/ui.json"` to `extends`. It works alone or with the other presets. It requires no CSS framework or component library.
+
+- `kk-forge/ui-primitives` reports a direct value import or re-export of a [listed control](src/ui-primitives.ts) outside shared UI. For example, use your shared button where a screen imports `Button as Save` from `@ui-sdk/solid/button`. The list covers the UI SDK Solid root, selected control entry points and Corvu accordion, disclosure and tooltip. Literal `import()`, global `require()`, TypeScript import assignments and `paths` aliases to those entries under `node_modules` count. Type-only references pass. The rule checks the barrel that imports the primitive. It does not trace consumers through barrels or resolve bundler aliases. Use `layers.json` to enforce module surfaces.
+- `kk-forge/shared-tabs` reports a literal `role="tablist"` on a lowercase JSX tag outside shared UI. Use the shared tabs component so one implementation manages focus and keyboard navigation. A component prop, a computed role or a later spread can change the rendered role, so the rule skips them. Native buttons, inputs and selects remain available.
+
+Both rules skip test and spec files, `tests/`, test kits under `src/` and `*.story.*` and `*.stories.*` examples. Keep `solid.json` for JSX accessibility checks and Stylelint for CSS. A project with Storybook can compare its story index with its public controls in CI and test keyboard navigation in a browser. A single JSX file cannot establish story coverage or runtime behavior.
+
 ## WXT
 
 A WXT extension adds `"./node_modules/@kk-forge/oxlint-config/wxt.json"` to `extends`. Each entrypoint is then a folder `entrypoints/<name>/`, and WXT builds its `index.ts`. An HTML entrypoint's `index.html` loads `./index.ts` with a script tag, and `index.ts` mounts the page, as in `mountOptions()`. The rest of the entrypoint sits beside `index.ts` in the folder or in the layers.

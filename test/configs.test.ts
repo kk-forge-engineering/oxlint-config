@@ -329,6 +329,27 @@ await test("the packed package", async (packedPackage) => {
     });
   }
 
+  const uiReports = [
+    "src/features/controls/bad-alias.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-barrel.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-dynamic.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-equals.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-path.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-require.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-star.ts kk-forge(ui-primitives)",
+    "src/features/controls/bad-tabs.tsx kk-forge(shared-tabs)",
+    "src/features/controls/bad-template.tsx kk-forge(shared-tabs)",
+  ];
+  await packedPackage.test("ui.json works on its own", () => {
+    const config = join(modules, "@kk-forge/oxlint-config/ui.json");
+    const run = spawnSync(
+      "oxlint",
+      ["-c", config, "--format", "unix", "src/features/controls", "src/shared/ui"],
+      { cwd: new URL("consumer", import.meta.url), encoding: "utf8" },
+    );
+    assert.deepEqual(reports(run.stdout), uiReports, run.stdout + run.stderr);
+  });
+
   // Each file named bad-* or in a bad-* folder breaks a rule, as
   // does each index.ts outside an entrypoint. The features badSurface,
   // badEmpty, badIdentifier and badTsx report in exports.ts and the use cases file.
@@ -375,6 +396,7 @@ await test("the packed package", async (packedPackage) => {
           "src/features/badSurface/exports.ts kk-forge(layers)",
           "src/features/badSurface/exports.ts kk-forge(layers)",
           "src/features/badTsx/badTsxUseCases.tsx kk-forge(layers)",
+          ...uiReports,
           "src/features/html/bad-assign.ts kk-forge(no-html-key)",
           "src/features/html/bad-computed.ts kk-forge(no-html-key)",
           "src/features/html/bad-prop.tsx kk-forge(no-html-key)",
